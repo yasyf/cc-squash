@@ -16,4 +16,4 @@ require (
 	howett.net/plist v1.0.1 // indirect
 )
 
-toolchain go1.26.10
+toolchain go1.26.11
