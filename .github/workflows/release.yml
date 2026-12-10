@@ -20,8 +20,15 @@ jobs:
           fetch-depth: 0
       - uses: yasyf/homebrew-tap/.github/actions/verify-tag-on-main@2281a3ea884422db190de44fad65ce9bc08b19c4
 
-  release:
+  macos:
     needs: verify-tag-on-main
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/macos.yml
+
+  release:
+    needs: [verify-tag-on-main, macos]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
