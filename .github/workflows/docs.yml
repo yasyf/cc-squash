@@ -5,6 +5,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - "docs/**"
+      - "README.md"
+      - "great-docs.yml"
+      - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
