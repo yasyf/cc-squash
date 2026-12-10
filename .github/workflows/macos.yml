@@ -93,6 +93,12 @@ jobs:
       - name: Test (race)
         run: go test -race ./...
 
+  # Two-process cold-start gate: drives the real `ccs` control plane and
+  # `ccs-proxy` data plane as separate processes (URL mint, warm reuse,
+  # proxy-restart port stability). The test itself builds both binaries (go
+  # build + cargo build -p ccs-proxy), so this job just needs both toolchains.
+  # Build-tagged `integration`, so the `go` job never compiles it. The control
+  # plane is launchd-managed, so this end-to-end gate must run on macOS.
   integration:
     needs: changed
     if: >-

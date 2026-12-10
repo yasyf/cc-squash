@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On a push to main, decide what is left to grade. run=false: a merged PR
+  # whose head has this exact tree passed CI, or every file the push changed is
+  # a doc or guide file. Any lookup that fails falls through to running
+  # everything.
   gate:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
