@@ -80,6 +80,36 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
           bash .github/scripts/verify-release-workflow.sh
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          check-latest: true
+          cache-dependency-path: go/go.sum
+
+      - name: Go format check (gofmt)
+        working-directory: go
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt found unformatted files:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: Go vet (darwin/arm64)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: arm64
+        run: go vet ./...
+
+      - name: Go build (darwin/arm64)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: arm64
+        run: go build ./...
+
   go:
     needs: gate
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.gate.outputs.macos != 'false' }}
