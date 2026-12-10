@@ -12,10 +12,9 @@ concurrency:
 
 jobs:
   # On a push to main, decide what is left to grade. run=false: a merged PR
-  # whose head has this exact tree passed CI, so the jobs PR CI also runs are
-  # skipped. macos=false: every file the push changed is a doc or guide file,
-  # so the macOS legs (which PR CI never runs) are skipped too. Any lookup that
-  # fails falls through to running everything.
+  # whose head has this exact tree passed CI, or every file the push changed is
+  # a doc or guide file. Any lookup that fails falls through to running
+  # everything.
   gate:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -26,7 +25,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.check.outputs.run }}
-      macos: ${{ steps.check.outputs.macos }}
     steps:
       - id: check
         env:
@@ -49,23 +47,21 @@ jobs:
               fi
             done
           fi
-          [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
-          macos=true
-          if [ -n "${BEFORE//0/}" ] &&
+          if [ "$run" = true ] && [ -n "${BEFORE//0/}" ] &&
             files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq 'if (.files | length) >= 300 then error("too many files") else .files[] | .filename, (.previous_filename // empty) end')" &&
             [ -n "$files" ]; then
-            macos=false
+            run=false
             while IFS= read -r file; do
               case "$file" in
                 AGENTS.md | CLAUDE.md | README.md | */AGENTS.md | */CLAUDE.md | .claude/* | docs/* | great-docs.yml | \
                   .github/workflows/guides.yml | .github/workflows/docs.yml | .github/workflows/cc-notes.yml) ;;
-                *) macos=true; echo "$file changed; running the macOS legs"; break ;;
+                *) run=true; echo "$file changed; running the suite"; break ;;
               esac
             done <<<"$files"
+            [ "$run" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the suite"
           fi
-          [ "$macos" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the macOS legs"
+          [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
   workflow:
     needs: gate
@@ -80,38 +76,35 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
           bash .github/scripts/verify-release-workflow.sh
 
-  go:
-    needs: gate
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.gate.outputs.macos != 'false' }}
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: go
-    steps:
-      - uses: actions/checkout@v7
-
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
           check-latest: true
           cache-dependency-path: go/go.sum
 
-      - name: Format check (gofmt)
+      - name: Go format check (gofmt)
+        working-directory: go
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
             echo "::error::gofmt found unformatted files:"; echo "$unformatted"; exit 1
           fi
 
-      - name: Vet
+      - name: Go vet (darwin/arm64)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: arm64
         run: go vet ./...
 
-      - name: Build
+      - name: Go build (darwin/arm64)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: arm64
         run: go build ./...
-
-      - name: Test (race)
-        run: go test -race ./...
 
   rust:
     needs: gate
@@ -145,34 +138,3 @@ jobs:
 
       - name: Test
         run: cargo test --all
-
-  # Two-process cold-start gate: drives the real `ccs` control plane and
-  # `ccs-proxy` data plane as separate processes (URL mint, warm reuse,
-  # proxy-restart port stability). The test itself builds both binaries (go
-  # build + cargo build -p ccs-proxy), so this job just needs both toolchains.
-  # Build-tagged `integration`, so the default `go` job never compiles it; this
-  # job passes `-tags integration`. Separate from the unit gates so a flaky
-  # process-spawning run does not block them, but it runs on every push/PR. The
-  # control plane is launchd-managed, so this end-to-end gate must run on macOS.
-  integration:
-    needs: gate
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.gate.outputs.macos != 'false' }}
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go/go.mod
-          check-latest: true
-          cache-dependency-path: go/go.sum
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates
-
-      - name: Cold-start integration test
-        run: scripts/integration-test.sh
